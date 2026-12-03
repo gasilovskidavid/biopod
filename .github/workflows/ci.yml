@@ -1,7 +1,8 @@
 name: CI
 permissions:
   contents: read
-  pull-requests: write 
+  pull-requests: write
+  id-token: write
 
 on:
   push:
@@ -81,3 +82,65 @@ jobs:
 
         - name: Terraform validate
           run: terraform validate
+
+  terraform-plan:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    defaults:
+      run:
+        working-directory: infrastructure
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.15.6"
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_GITHUB_ACTIONS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Terraform init
+        run: terraform init
+
+      - name: Terraform plan
+        run: |
+          terraform plan \
+            -var "alert_mail=${{ vars.ALERT_MAIL }}" \
+            -var "my_ip=${{ vars.MY_IP }}" \
+            -var "ssh_public_key=${{ secrets.SSH_PUBLIC_KEY }}"
+
+  terraform-apply:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment:
+      name: production
+    defaults:
+      run:
+        working-directory: infrastructure
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.15.6"
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_GITHUB_ACTIONS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Terraform init
+        run: terraform init
+
+      - name: Terraform apply
+        run: |
+          terraform apply -auto-approve \
+            -var "alert_mail=${{ vars.ALERT_MAIL }}" \
+            -var "my_ip=${{ vars.MY_IP }}" \
+            -var "ssh_public_key=${{ secrets.SSH_PUBLIC_KEY }}"
